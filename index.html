@@ -103,13 +103,19 @@
   .quick-preview{background:#fff8ec; border:1px solid #f0d9ad; border-radius:8px; padding:10px 14px; font-weight:700; margin:10px 0;}
   .recent-item{display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--steel-100); border-radius:6px; margin-bottom:6px; font-size:.88rem;}
   .label-block .lbl-info{font-weight:700; line-height:1.15; margin-top:0.3mm; white-space:nowrap; overflow:hidden;}
+  .voice-box{border:1px solid #cfd6db; border-radius:10px; padding:10px; margin:8px 0; background:#f7f9fa;}
+  .voice-live{min-height:1.2em; font-size:.9rem; color:var(--steel-500); font-style:italic; margin-top:6px;}
+  .voice-log{font-size:.88rem; margin-top:6px; max-height:180px; overflow:auto;}
+  .voice-log div{padding:2px 0;}
+  .voice-log .ok{color:#1b7a3a;} .voice-log .warn{color:#b26a00;}
+  #voiceBtn.rec,#quickVoiceBtn.rec{background:#c62828; color:#fff;}
 </style>
 <style id="labelPageStyle"></style>
 </head>
 <body>
 
 <header>
-  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v20-11c แก้ไขกล่องได้</span></h1>
+  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12a พูดกรอกได้</span></h1>
   <p>กรอกตารางสี × เบอร์ตอนรับของเข้า → ตรวจสอบก่อนยืนยัน → ได้ QR ติดกล่อง ข้อมูลอยู่บน Google Sheet เดียวกันทุกเครื่อง</p>
 </header>
 
@@ -158,6 +164,10 @@
 
     <!-- QUICK MODE -->
     <div id="quickMode">
+      <div class="btn-row" style="margin-top:0;">
+        <button class="btn btn-ghost" id="quickVoiceBtn" type="button">🎤 พูดเพื่อกรอก</button>
+        <span class="hint" id="quickVoiceHint" style="margin:0;">เช่น "แดง เก้าครึ่ง สิบโหล"</span>
+      </div>
       <label>สี (กดเลือก)</label>
       <div class="chip-row" id="quickColors"></div>
       <div class="field-row" style="margin-bottom:6px;">
@@ -241,6 +251,19 @@
       <input type="file" id="excelFileInput" class="file-hidden" accept=".xlsx,.xls">
     </div>
 
+    <div class="voice-box" id="voiceBox">
+      <div class="btn-row" style="margin-top:0;">
+        <button class="btn btn-primary" id="voiceBtn" type="button">🎤 กดพูดเพื่อกรอกตาราง</button>
+        <span class="hint" id="voiceState" style="margin:0;"></span>
+      </div>
+      <div class="hint" style="margin:6px 0;">พูดเป็นชุด <b>สี → เบอร์ → จำนวน</b> เช่น "แดง เก้าครึ่ง สิบโหล" · เบอร์ใหม่ในสีเดิมพูดต่อได้เลย "เบอร์สิบ ห้าโหล เศษสี่คู่" · เปลี่ยนสีให้พูดชื่อสีใหม่ · ระบบเติมช่องตารางให้ แล้วกด "ตรวจสอบก่อนบันทึก" ตามปกติ</div>
+      <div class="field-row">
+        <input type="text" id="voiceText" placeholder="หรือพิมพ์/ใช้ไมค์บนคีย์บอร์ดเหมือนพูด เช่น ขาว 10 5 โหล">
+        <button class="btn btn-ghost" id="voiceApplyBtn" type="button">ใส่ลงตาราง</button>
+      </div>
+      <div class="voice-live" id="voiceLive"></div>
+      <div class="voice-log" id="voiceLog"></div>
+    </div>
     <div class="hint" style="margin-top:0; margin-bottom:6px;">กรอก <b>จำนวนเป็นโหล</b> ในช่องสี × เบอร์ที่มีสินค้า ช่องที่ไม่มีปล่อยว่าง (ไฟล์ Excel นำเข้าก็ใช้หน่วยโหลเหมือนกัน)</div>
     <div class="table-scroll"><table id="gridTable"></table></div>
     <button class="btn btn-ghost" id="addColorBtn">+ เพิ่มแถวสี</button>
@@ -1646,6 +1669,226 @@ cutScanInput.addEventListener('keydown', (e) => {
   }
 });
 
+
+// ---------- voice input (พูดกรอก: สี / เบอร์ / จำนวน) ----------
+// ==VOICE-PARSER-START==
+function parseSpeech(text, extraColors){
+  let s = String(text || '').replace(/[๐-๙]/g, d => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d))).replace(/​/g, '').replace(/ํา/g, 'ำ');
+  s = s.replace(/(\d),(\d)/g, '$1.$2');
+  const SZ = ['8.5','9','9.5','10','10.5','11'];
+  const colorDefs = [
+    ['ดำหน้าขาว', /ดำ\s*หน้า\s*ขาว/y],
+    ['น้ำเงิน', /(?:น้ำ|นำ|น้ํา|นํ้า)\s*เงิน|เงิน/y],
+    ['เขียว', /เขียว|เคียว/y],
+    ['แดง', /แดง/y],
+    ['เหลือง', /เหลือง/y],
+    ['ขาว', /ขาว|ข้าว/y],
+    ['ดำ', /ดำ/y],
+    ['เทา', /เทา|เท่า/y]
+  ];
+  (extraColors || []).forEach(n => {
+    if(n && !colorDefs.some(d => d[0] === n)){
+      colorDefs.unshift([n, new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'y')]);
+    }
+  });
+  const numWords = {ศูนย์:0,หนึ่ง:1,เอ็ด:1,สอง:2,ยี่:2,สาม:3,สี่:4,ห้า:5,หก:6,เจ็ด:7,แปด:8,เก้า:9};
+  const mults = {สิบ:10,ร้อย:100,พัน:1000};
+  const numWordRe = /ศูนย์|หนึ่ง|เอ็ด|สอง|ยี่|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ร้อย|พัน/y;
+  const noiseRe = /ครับ|ค่ะ|คะ|นะ|แล้ว|และ|กับ|อีก|เศษ|จำนวน|ถัง|กล่อง|ตัว|ช่อง|ไซส์|size/y;
+  const at = (re, i) => { re.lastIndex = i; return re.exec(s); };
+  // 1) tokenise
+  const raw = []; let junk = ''; const junks = [];
+  const flushJunk = () => { if(junk.replace(/[^ก-๙]/g,'').length >= 2) junks.push(junk); junk = ''; };
+  let i = 0;
+  while(i < s.length){
+    const ch = s[i];
+    if(/\s/.test(ch)){ flushJunk(); if(raw.length && raw[raw.length-1].t === 'W') raw.push({t:'S'}); i++; continue; }
+    let m, hit = false;
+    for(const [name, re] of colorDefs){ if((m = at(re, i))){ flushJunk(); raw.push({t:'C', v:name}); i += m[0].length; hit = true; break; } }
+    if(hit) continue;
+    if((m = at(/เบอร์/y, i))){ flushJunk(); raw.push({t:'B'}); i += m[0].length; continue; }
+    if((m = at(/โหล/y, i))){ flushJunk(); raw.push({t:'U', v:'dz'}); i += m[0].length; continue; }
+    if((m = at(/คู่|คู/y, i))){ flushJunk(); raw.push({t:'U', v:'pr'}); i += m[0].length; continue; }
+    if((m = at(/ครึ่ง/y, i))){ flushJunk(); raw.push({t:'H'}); i += m[0].length; continue; }
+    if((m = at(/\d+(?:\.\d+)?/y, i))){ flushJunk(); raw.push({t:'N', v:parseFloat(m[0])}); i += m[0].length; continue; }
+    if((m = at(numWordRe, i))){ flushJunk(); raw.push({t:'W', v:m[0]}); i += m[0].length; continue; }
+    if((m = at(noiseRe, i))){ flushJunk(); i += m[0].length; continue; }
+    junk += ch; i++;
+  }
+  flushJunk();
+  // 2) merge Thai number words into numbers
+  const toks = [];
+  for(let k = 0; k < raw.length; ){
+    if(raw[k].t !== 'W'){ if(raw[k].t !== 'S') toks.push(raw[k]); k++; continue; }
+    let total = 0, pending = null, lastMult = null;
+    while(k < raw.length && raw[k].t === 'W'){
+      const w = raw[k].v;
+      if(w in mults){
+        const mu = mults[w];
+        if(lastMult !== null && mu >= lastMult){ toks.push({t:'N', v:total}); total = 0; lastMult = null; }
+        total += (pending === null ? 1 : pending) * mu; pending = null; lastMult = mu;
+      }else{
+        if(pending !== null){ toks.push({t:'N', v:total + pending}); total = 0; lastMult = null; pending = null; }
+        pending = numWords[w];
+      }
+      k++;
+    }
+    toks.push({t:'N', v:total + (pending === null ? 0 : pending)});
+  }
+  // 3) interpret: [colour] [size] [qty unit] ...
+  const entries = [], warnings = [];
+  let color = '', cur = { size:null, dz:0, pr:0 }, nextIsSize = false;
+  const fmt = v => String(v);
+  const commit = () => {
+    if(cur.size !== null || cur.dz || cur.pr){
+      const pairs = Math.round(cur.dz * 12 + cur.pr);
+      if(cur.size === null) warnings.push('ไม่ได้ระบุเบอร์ (' + (color || 'ไม่มีสี') + ')');
+      else if(pairs <= 0) warnings.push('ไม่ได้ระบุจำนวน (' + (color || 'ไม่มีสี') + ' เบอร์ ' + cur.size + ')');
+      else if(!color) warnings.push('ไม่ได้ระบุสี (เบอร์ ' + cur.size + ')');
+      else entries.push({ color, size:cur.size, pairs });
+    }
+    cur = { size:null, dz:0, pr:0 };
+  };
+  for(let k = 0; k < toks.length; k++){
+    const t = toks[k];
+    if(t.t === 'C'){ commit(); color = t.v; nextIsSize = false; }
+    else if(t.t === 'B'){ nextIsSize = true; }
+    else if(t.t === 'N'){
+      let v = t.v, nxt = toks[k+1];
+      if(nxt && nxt.t === 'H' && !(toks[k+2] && toks[k+2].t === 'U')){ v += 0.5; k++; nxt = toks[k+1]; }
+      if(nxt && nxt.t === 'U'){
+        k++;
+        if(nxt.v === 'pr') cur.pr += v;
+        else{
+          cur.dz += v;
+          if(toks[k+1] && toks[k+1].t === 'H'){ cur.dz += 0.5; k++; }
+        }
+        nextIsSize = false;
+      }else if(nextIsSize || (cur.size === null && SZ.includes(fmt(v)))){
+        if(cur.size !== null && (cur.dz || cur.pr)) commit();
+        if(SZ.includes(fmt(v))) cur.size = fmt(v);
+        else warnings.push('เบอร์ ' + v + ' ไม่มีในระบบ');
+        nextIsSize = false;
+      }else if(cur.size !== null && !cur.dz && !cur.pr){
+        cur.dz += v;                               // เลขไม่มีหน่วย หลังเบอร์ = โหล
+      }else if(SZ.includes(fmt(v))){
+        commit(); cur.size = fmt(v);                // เบอร์ใหม่ในสีเดิม
+      }else{
+        warnings.push('ไม่เข้าใจตัวเลข ' + v);
+      }
+    }
+    else if(t.t === 'H' || t.t === 'U'){ warnings.push('คำว่า' + (t.t === 'H' ? 'ครึ่ง' : (t.v === 'dz' ? 'โหล' : 'คู่')) + 'ไม่มีตัวเลขนำหน้า'); }
+  }
+  commit();
+  junks.forEach(j => warnings.push('ไม่เข้าใจ: ' + j));
+  return { entries, warnings };
+}
+// ==VOICE-PARSER-END==
+
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let srInst = null, srOn = false, srRestarts = 0;
+function stopVoice(){
+  srOn = false;
+  if(srInst){ try{ srInst.stop(); }catch(e){} srInst = null; }
+}
+function startVoice(opts){
+  if(!SpeechRec){ opts.onError('เบราว์เซอร์นี้ไม่รองรับการฟังเสียง — ใช้ Chrome บน Android หรือพิมพ์/ใช้ไมค์บนคีย์บอร์ดในช่องข้อความแทน'); return; }
+  stopVoice();
+  const r = new SpeechRec();
+  r.lang = 'th-TH'; r.continuous = !!opts.continuous; r.interimResults = true; r.maxAlternatives = 1;
+  srOn = true; srRestarts = 0;
+  r.onresult = (e) => {
+    srRestarts = 0;
+    let interim = '';
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      const res = e.results[i];
+      if(res.isFinal) opts.onFinal(res[0].transcript); else interim += res[0].transcript;
+    }
+    opts.onInterim(interim);
+  };
+  r.onerror = (e) => {
+    if(e.error === 'not-allowed' || e.error === 'service-not-allowed'){ srOn = false; opts.onError('ไม่ได้รับอนุญาตใช้ไมโครโฟน — เปิดสิทธิ์ไมค์ให้เว็บนี้ในการตั้งค่า Chrome'); }
+    else if(e.error === 'network'){ srOn = false; opts.onError('ไม่มีอินเทอร์เน็ต ระบบแปลงเสียงใช้ไม่ได้'); }
+    else if(e.error === 'audio-capture'){ srOn = false; opts.onError('ไม่พบไมโครโฟน'); }
+  };
+  r.onend = () => {
+    if(srOn && opts.continuous && srRestarts < 20){
+      srRestarts++;
+      try{ r.start(); return; }catch(e){}
+    }
+    srOn = false; srInst = null; opts.onState(false);
+  };
+  try{ r.start(); srInst = r; opts.onState(true); }
+  catch(e){ srOn = false; opts.onError('เริ่มฟังไม่ได้: ' + e.message); opts.onState(false); }
+}
+function voiceQtyText(pairs){
+  const d = Math.floor(pairs / 12), p = pairs % 12;
+  return (d ? d + ' โหล' : '') + (d && p ? ' ' : '') + (p ? p + ' คู่' : '');
+}
+function snapshotGrid(){
+  return Array.from(document.querySelectorAll('#gridTable tbody tr')).map(tr => Array.from(tr.querySelectorAll('.grid-qty')).map(i => i.value));
+}
+function restoreGrid(snap){
+  document.querySelectorAll('#gridTable tbody tr').forEach((tr, i) => {
+    if(!snap[i]) return;
+    tr.querySelectorAll('.grid-qty').forEach((inp, j) => { inp.value = snap[i][j] || ''; });
+  });
+  recomputeTotals();
+}
+function voiceLogAdd(cls, text){
+  const log = document.getElementById('voiceLog');
+  const d = document.createElement('div');
+  d.className = cls; d.textContent = text;
+  log.insertBefore(d, log.firstChild);
+  while(log.children.length > 40) log.removeChild(log.lastChild);
+}
+function voiceApplyToGrid(text){
+  const res = parseSpeech(text, loadQuickColors());
+  voiceLogAdd('', '🗣 "' + text.trim() + '"');
+  res.entries.forEach(en => {
+    let idx = colorRows.findIndex(r => String(r.name).trim() === en.color);
+    if(idx < 0){
+      const snap = snapshotGrid();
+      colorRows.push({ name: en.color });
+      renderGrid(); restoreGrid(snap);
+      idx = colorRows.length - 1;
+    }
+    const tr = document.querySelectorAll('#gridTable tbody tr')[idx];
+    const inp = tr && tr.querySelector('.grid-qty[data-size="' + en.size + '"]');
+    if(!inp){ voiceLogAdd('warn', '⚠ ใส่ไม่ได้: ' + en.color + ' เบอร์ ' + en.size); return; }
+    const had = parseFloat(inp.value) > 0 ? inp.value : '';
+    inp.value = String(Math.round(en.pairs / 12 * 10000) / 10000);
+    voiceLogAdd('ok', '✔ ' + en.color + ' · เบอร์ ' + en.size + ' · ' + voiceQtyText(en.pairs) + (had ? ' (แทนค่าเดิม ' + had + ' โหล)' : ''));
+  });
+  res.warnings.forEach(w => voiceLogAdd('warn', '⚠ ' + w));
+  if(!res.entries.length && !res.warnings.length) voiceLogAdd('warn', '⚠ ไม่พบสี/เบอร์/จำนวนในประโยคนี้');
+  recomputeTotals();
+  return res;
+}
+(function(){
+  const btn = document.getElementById('voiceBtn');
+  const live = document.getElementById('voiceLive');
+  const state = document.getElementById('voiceState');
+  btn.addEventListener('click', () => {
+    if(srOn){ stopVoice(); return; }
+    startVoice({
+      continuous: true,
+      onFinal: (t) => { live.textContent = ''; voiceApplyToGrid(t); },
+      onInterim: (t) => { live.textContent = t ? '… ' + t : ''; },
+      onState: (on) => { btn.classList.toggle('rec', on); btn.textContent = on ? '⏹ กำลังฟัง — กดหยุด' : '🎤 กดพูดเพื่อกรอกตาราง'; state.textContent = on ? 'พูดได้เลย' : ''; if(!on) live.textContent = ''; },
+      onError: (m) => { voiceLogAdd('warn', '⚠ ' + m); state.textContent = m; }
+    });
+  });
+  const apply = () => {
+    const inp = document.getElementById('voiceText');
+    if(!inp.value.trim()) return;
+    voiceApplyToGrid(inp.value);
+    inp.value = '';
+  };
+  document.getElementById('voiceApplyBtn').addEventListener('click', apply);
+  document.getElementById('voiceText').addEventListener('keydown', (e) => { if(e.key === 'Enter') apply(); });
+})();
+
 // ---------- quick entry mode (กรอกเร็ว: 1 กล่อง = 1 สี 1 เบอร์ กรอกเป็นโหล) ----------
 const QUICK_SIZES = SIZES;
 let quickColor = '', quickSize = '';
@@ -1767,6 +2010,32 @@ async function quickSave(){
   }
 }
 document.getElementById('quickSaveBtn').addEventListener('click', quickSave);
+(function(){
+  const btn = document.getElementById('quickVoiceBtn');
+  const st = document.getElementById('quickStatus');
+  btn.addEventListener('click', () => {
+    if(srOn){ stopVoice(); return; }
+    startVoice({
+      continuous: false,
+      onFinal: (t) => {
+        const res = parseSpeech(t, loadQuickColors());
+        const en = res.entries[0];
+        if(!en){ st.textContent = 'ฟังได้ว่า "' + t.trim() + '" แต่ยังไม่ครบสี/เบอร์/จำนวน ลองพูดใหม่'; st.className = 'status err'; return; }
+        quickColor = en.color;
+        const cs = loadQuickColors(); if(!cs.includes(en.color)){ cs.push(en.color); saveQuickColors(cs); }
+        quickSize = en.size;
+        document.getElementById('quickDozen').value = Math.floor(en.pairs / 12);
+        document.getElementById('quickExtra').value = en.pairs % 12 || '';
+        renderQuickChips(); updateQuickPreview();
+        st.textContent = 'ได้ยิน: ' + en.color + ' เบอร์ ' + en.size + ' ' + voiceQtyText(en.pairs) + (res.entries.length > 1 ? ' (มีหลายรายการ ใช้รายการแรก — กล่องผสมให้ใช้โหมดหลายสี)' : '') + ' · ตรวจแล้วกดบันทึก';
+        st.className = 'status ok';
+      },
+      onInterim: (t) => { if(t){ st.textContent = '… ' + t; st.className = 'status'; } },
+      onState: (on) => { btn.classList.toggle('rec', on); btn.textContent = on ? '⏹ กำลังฟัง…' : '🎤 พูดเพื่อกรอก'; },
+      onError: (m) => { st.textContent = m; st.className = 'status err'; }
+    });
+  });
+})();
 ['quickDozen','quickExtra'].forEach(id => document.getElementById(id).addEventListener('keydown', (e) => { if(e.key === 'Enter') quickSave(); }));
 
 function setPackMode(mode){
