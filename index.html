@@ -115,7 +115,7 @@
 <body>
 
 <header>
-  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12f นับสต็อกด้วยเสียง</span></h1>
+  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-13b สี 21 แบบ</span></h1>
   <p>กรอกตารางสี × เบอร์ตอนรับของเข้า → ตรวจสอบก่อนยืนยัน → ได้ QR ติดกล่อง ข้อมูลอยู่บน Google Sheet เดียวกันทุกเครื่อง</p>
 </header>
 
@@ -435,12 +435,12 @@
 
 <script>
 const SIZES = ['8.5','9','9.5','10','10.5','11'];
-const DEFAULT_QUICK_COLORS = ['น้ำเงิน','เขียว','แดง','เหลือง','ขาว','ดำ','เทา','ดำหน้าขาว'];
+const DEFAULT_QUICK_COLORS = ['น้ำเงิน','เขียว','แดง','เหลือง','ขาว','ดำล้วน','เทา','ดำ/ขาว','เขียว/แดง','แดง/เขียว','เหลือง/แดง','น้ำเงิน/ดำ','เขียว/ดำ','แดง/ดำ','เหลือง(พระ)/ดำ','ขาว/ดำ','เทา/ดำ','เหลือง(โควิด)/ดำ','น้ำเงินล้วน','แดงล้วน','โกโก้ล้วน'];
 function loadQuickColors(){
-  try{ const a = JSON.parse(localStorage.getItem('boxqr_quick_colors_v2') || 'null'); if(Array.isArray(a) && a.length) return a; }catch(e){}
+  try{ const a = JSON.parse(localStorage.getItem('boxqr_quick_colors_v3') || 'null'); if(Array.isArray(a) && a.length) return a; }catch(e){}
   return DEFAULT_QUICK_COLORS.slice();
 }
-function saveQuickColors(a){ localStorage.setItem('boxqr_quick_colors_v2', JSON.stringify(a)); }
+function saveQuickColors(a){ localStorage.setItem('boxqr_quick_colors_v3', JSON.stringify(a)); }
 // ตารางกล่องผสม: มีแถวครบทุกสีให้อยู่แล้ว (ไม่ต้องพิมพ์ชื่อสี) กรอกเฉพาะช่องที่มีสินค้า
 let colorRows = loadQuickColors().map(n => ({ name:n, preset:true }));
 
@@ -1880,18 +1880,40 @@ function parseSpeech(text, extraColors){
   const fixYear = (y) => { y = Number(y); if(y >= 2400) y -= 2500; else if(y >= 1900) y = y + 543 - 2500; return String(y).padStart(2, '0'); };
   // วันที่แบบตัวเลข: "วันที่ 18/10/69" "วันที่ 18 10 69" "18.10.2569"
   s = s.replace(/(?:วันที่\s*)?(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})/, (m0, d0, m1, y0) => { dateOut = Number(d0) + '/' + Number(m1) + '/' + fixYear(y0); return ' '; });
+  const _pre = '(?:พิเศษ\\s*)?(?:พื้น\\s*ดำ\\s*)?';
+  const _xm = '(?:คริสต์?\\s*มาส|คริส\\s*มาส|เอ็กซ์?\\s*มาส|เอ็ก\\s*มาส|x\\s*-?\\s*mas)\\s*';
+  const _bl = '(?:น้ำ|นำ|น้ํา|นํ้า)\\s*เงิน';
+  const _ea = { 'น้ำเงิน':_bl, 'เขียว':'เขียว|เคียว', 'แดง':'แดง', 'ขาว':'ขาว|ข้าว', 'เทา':'เทา|เท่า' };
   const colorDefs = [
-    ['ดำหน้าขาว', /ดำ\s*หน้า\s*ขาว/y],
+    ['ดำ/ขาว', /ดำ\s*หน้า\s*ขาว|ดำ\s*ขาว/y],
+    ['เขียว/แดง', new RegExp(_xm + '(?:หู\\s*)?(?:เขียว|เคียว)', 'iy')],
+    ['แดง/เขียว', new RegExp(_xm + '(?:หู\\s*)?แดง', 'iy')],
+    ['เหลือง(พระ)/ดำ', new RegExp(_pre + '(?:หู\\s*)?เหลือง\\s*พระ', 'y')],
+    ['เหลือง(โควิด)/ดำ', new RegExp(_pre + '(?:หู\\s*)?เหลือง\\s*โควิด', 'y')],
+    ['เหลือง/แดง', /พื้น\s*แดง\s*หู\s*เหลือง(?:\s*โควิด)?|โควิด\s*พื้น\s*แดง/y]
+  ];
+  Object.keys(_ea).forEach(c => colorDefs.push([c + '/ดำ', new RegExp(_pre + 'หู\\s*(?:' + _ea[c] + ')', 'y')]));
+  // พูดแบบ "A ทับ B" = สี A/B (เช่น ดำ ทับ ขาว = ดำ/ขาว)
+  const _ba = { 'ดำ':'ดำ', 'ขาว':'ขาว|ข้าว', 'เขียว':'เขียว|เคียว', 'แดง':'แดง', 'น้ำเงิน':_bl, 'เทา':'เทา|เท่า', 'เหลือง':'เหลือง', 'เหลือง(พระ)':'เหลือง\\s*พระ', 'เหลือง(โควิด)':'เหลือง\\s*โควิด' };
+  ['เหลือง(พระ)/ดำ','เหลือง(โควิด)/ดำ','ดำ/ขาว','เขียว/แดง','แดง/เขียว','เหลือง/แดง','น้ำเงิน/ดำ','เขียว/ดำ','แดง/ดำ','ขาว/ดำ','เทา/ดำ'].slice().reverse().forEach(nm => {
+    const [x, y] = nm.split('/');
+    colorDefs.unshift([nm, new RegExp('(?:' + _ba[x] + ')\\s*(?:ทับ|ซ้อน|สลับ)\\s*(?:' + _ba[y] + ')', 'y')]);
+  });
+  colorDefs.push(
+    ['น้ำเงินล้วน', new RegExp('(?:' + _bl + ')\\s*ล้วน', 'y')],
+    ['แดงล้วน', /แดง\s*ล้วน/y],
+    ['โกโก้ล้วน', /(?:โกโก้|โก้โก้|โกโก|โก้โก)(?:\s*ล้วน)?/y],
+    ['ดำล้วน', /ดำ\s*ล้วน/y],
     ['น้ำเงิน', /(?:น้ำ|นำ|น้ํา|นํ้า)\s*เงิน|เงิน/y],
     ['เขียว', /เขียว|เคียว/y],
     ['แดง', /แดง/y],
     ['เหลือง', /เหลือง/y],
     ['ขาว', /ขาว|ข้าว/y],
-    ['ดำ', /ดำ/y],
+    ['ดำล้วน', /ดำ/y],
     ['เทา', /เทา|เท่า/y]
-  ];
-  (extraColors || []).forEach(n => {
-    if(n && !colorDefs.some(d => d[0] === n)){
+  );
+  (extraColors || []).slice().sort((x, y) => String(y).length - String(x).length).forEach(n => {
+    if(n && n !== 'ดำ' && n !== 'ดำหน้าขาว' && !/[\/()]/.test(n) && !colorDefs.some(d => d[0] === n)){
       colorDefs.unshift([n, new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'y')]);
     }
   });
@@ -1900,7 +1922,7 @@ function parseSpeech(text, extraColors){
   const monthRe = /มกรา(?:คม)?|กุมภา(?:พันธ์)?|มีนา(?:คม)?|เมษา(?:ยน)?|พฤษภา(?:คม)?|มิถุนา(?:ยน)?|กรกฎา(?:คม)?|สิงหา(?:คม)?|กันยา(?:ยน)?|ตุลา(?:คม)?|พฤศจิกา(?:ยน)?|ธันวา(?:คม)?/y;
   const monthNo = (w) => ['มกรา','กุมภา','มีนา','เมษา','พฤษภา','มิถุนา','กรกฎา','สิงหา','กันยา','ตุลา','พฤศจิกา','ธันวา'].findIndex(x => w.startsWith(x)) + 1;
   const numWordRe = /ศูนย์|หนึ่ง|เอ็ด|สอง|ยี่|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ร้อย|พัน/y;
-  const noiseRe = /ครับ|ค่ะ|คะ|นะ|แล้ว|และ|กับ|อีก|เศษ|จำนวน|ถัง|กล่อง|ตัว|ช่อง|ไซส์|size/y;
+  const noiseRe = /ล้วน|ครับ|ค่ะ|คะ|นะ|แล้ว|และ|กับ|อีก|เศษ|จำนวน|ถัง|กล่อง|ตัว|ช่อง|ไซส์|size/y;
   const at = (re, i) => { re.lastIndex = i; return re.exec(s); };
   // 1) tokenise
   const raw = []; let junk = ''; const junks = [];
