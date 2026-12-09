@@ -115,7 +115,7 @@
 <body>
 
 <header>
-  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12b ถังที่อัตโนมัติ</span></h1>
+  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12c พูดเที่ยว/วันที่ได้</span></h1>
   <p>กรอกตารางสี × เบอร์ตอนรับของเข้า → ตรวจสอบก่อนยืนยัน → ได้ QR ติดกล่อง ข้อมูลอยู่บน Google Sheet เดียวกันทุกเครื่อง</p>
 </header>
 
@@ -154,6 +154,7 @@
           <input type="text" id="factoryBarcodeInput" placeholder="เช่น VV-6906-8695">
         </div>
       </div>
+      <label style="display:flex; align-items:center; gap:6px; margin:8px 0 0; font-weight:600; font-size:.85rem;"><input type="checkbox" id="clearTripAfterSave" style="width:auto;"> ล้างเที่ยว/วันที่หลังบันทึกทุกถัง (ใช้ตอนนับสต็อก ที่ถังมาจากหลายเที่ยวปนกัน)</label>
     </div>
 
     <div class="btn-row" style="margin-top:0;">
@@ -256,7 +257,7 @@
         <button class="btn btn-primary" id="voiceBtn" type="button">🎤 กดพูดเพื่อกรอกตาราง</button>
         <span class="hint" id="voiceState" style="margin:0;"></span>
       </div>
-      <div class="hint" style="margin:6px 0;">พูดเป็นชุด <b>สี → เบอร์ → จำนวน</b> เช่น "แดง เก้าครึ่ง สิบโหล" · เบอร์ใหม่ในสีเดิมพูดต่อได้เลย "เบอร์สิบ ห้าโหล เศษสี่คู่" · เปลี่ยนสีให้พูดชื่อสีใหม่ · ระบบเติมช่องตารางให้ แล้วกด "ตรวจสอบก่อนบันทึก" ตามปกติ</div>
+      <div class="hint" style="margin:6px 0;">พูดเป็นชุด <b>สี → เบอร์ → จำนวน</b> เช่น "แดง เก้าครึ่ง สิบโหล" · บอกเที่ยว/วันที่ได้ในประโยคเดียวกัน "เที่ยวสี่ วันที่ 18/10/69 แดง …" · เบอร์ใหม่ในสีเดิมพูดต่อได้เลย "เบอร์สิบ ห้าโหล เศษสี่คู่" · เปลี่ยนสีให้พูดชื่อสีใหม่ · ระบบเติมช่องตารางให้ แล้วกด "ตรวจสอบก่อนบันทึก" ตามปกติ</div>
       <div class="field-row">
         <input type="text" id="voiceText" placeholder="หรือพิมพ์/ใช้ไมค์บนคีย์บอร์ดเหมือนพูด เช่น ขาว 10 5 โหล">
         <button class="btn btn-ghost" id="voiceApplyBtn" type="button">ใส่ลงตาราง</button>
@@ -469,6 +470,14 @@ function getTripInfo(){
   });
 });
 loadTripInfo();
+function clearTripIfNeeded(){
+  if(!document.getElementById('clearTripAfterSave').checked) return;
+  setTripField('tripNoInput', '');
+  setTripField('receiptDateInput', '');
+  setTripField('factoryBarcodeInput', '');
+}
+document.getElementById('clearTripAfterSave').checked = localStorage.getItem('boxqr_clear_trip') === '1';
+document.getElementById('clearTripAfterSave').addEventListener('change', (e) => localStorage.setItem('boxqr_clear_trip', e.target.checked ? '1' : '0'));
 
 async function callBackend(payload){
   const url = getScriptUrl();
@@ -784,6 +793,7 @@ document.getElementById('confirmSaveBtn').addEventListener('click', async () => 
     });
     document.getElementById('totalLine').textContent = `รวมทั้งหมด: ${dozFull(total)} (${fmtNum(total)} คู่)`;
     document.getElementById('resultIdBox').textContent = boxId;
+    clearTripIfNeeded();
     document.getElementById('resultCard').style.display = 'flex';
     document.getElementById('printBtn').style.display = 'inline-block';
     document.getElementById('labelSizeSelect').style.display = 'inline-block';
@@ -1696,6 +1706,10 @@ function parseSpeech(text, extraColors){
   let s = String(text || '').replace(/[๐-๙]/g, d => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d))).replace(/​/g, '').replace(/ํา/g, 'ำ');
   s = s.replace(/(\d),(\d)/g, '$1.$2');
   const SZ = ['8.5','9','9.5','10','10.5','11'];
+  let dateOut = '';
+  const fixYear = (y) => { y = Number(y); if(y >= 2400) y -= 2500; else if(y >= 1900) y = y + 543 - 2500; return String(y).padStart(2, '0'); };
+  // วันที่แบบตัวเลข: "วันที่ 18/10/69" "วันที่ 18 10 69" "18.10.2569"
+  s = s.replace(/(?:วันที่\s*)?(\d{1,2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{2,4})/, (m0, d0, m1, y0) => { dateOut = Number(d0) + '/' + Number(m1) + '/' + fixYear(y0); return ' '; });
   const colorDefs = [
     ['ดำหน้าขาว', /ดำ\s*หน้า\s*ขาว/y],
     ['น้ำเงิน', /(?:น้ำ|นำ|น้ํา|นํ้า)\s*เงิน|เงิน/y],
@@ -1713,6 +1727,8 @@ function parseSpeech(text, extraColors){
   });
   const numWords = {ศูนย์:0,หนึ่ง:1,เอ็ด:1,สอง:2,ยี่:2,สาม:3,สี่:4,ห้า:5,หก:6,เจ็ด:7,แปด:8,เก้า:9};
   const mults = {สิบ:10,ร้อย:100,พัน:1000};
+  const monthRe = /มกรา(?:คม)?|กุมภา(?:พันธ์)?|มีนา(?:คม)?|เมษา(?:ยน)?|พฤษภา(?:คม)?|มิถุนา(?:ยน)?|กรกฎา(?:คม)?|สิงหา(?:คม)?|กันยา(?:ยน)?|ตุลา(?:คม)?|พฤศจิกา(?:ยน)?|ธันวา(?:คม)?/y;
+  const monthNo = (w) => ['มกรา','กุมภา','มีนา','เมษา','พฤษภา','มิถุนา','กรกฎา','สิงหา','กันยา','ตุลา','พฤศจิกา','ธันวา'].findIndex(x => w.startsWith(x)) + 1;
   const numWordRe = /ศูนย์|หนึ่ง|เอ็ด|สอง|ยี่|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ|ร้อย|พัน/y;
   const noiseRe = /ครับ|ค่ะ|คะ|นะ|แล้ว|และ|กับ|อีก|เศษ|จำนวน|ถัง|กล่อง|ตัว|ช่อง|ไซส์|size/y;
   const at = (re, i) => { re.lastIndex = i; return re.exec(s); };
@@ -1727,6 +1743,9 @@ function parseSpeech(text, extraColors){
     for(const [name, re] of colorDefs){ if((m = at(re, i))){ flushJunk(); raw.push({t:'C', v:name}); i += m[0].length; hit = true; break; } }
     if(hit) continue;
     if((m = at(/เบอร์/y, i))){ flushJunk(); raw.push({t:'B'}); i += m[0].length; continue; }
+    if((m = at(/เที่ยว(?:ที่)?/y, i))){ flushJunk(); raw.push({t:'T'}); i += m[0].length; continue; }
+    if((m = at(/วันที่/y, i))){ flushJunk(); raw.push({t:'D'}); i += m[0].length; continue; }
+    if((m = at(monthRe, i))){ flushJunk(); raw.push({t:'M', v:monthNo(m[0])}); i += m[0].length; continue; }
     if((m = at(/โหล/y, i))){ flushJunk(); raw.push({t:'U', v:'dz'}); i += m[0].length; continue; }
     if((m = at(/คู่|คู/y, i))){ flushJunk(); raw.push({t:'U', v:'pr'}); i += m[0].length; continue; }
     if((m = at(/ครึ่ง/y, i))){ flushJunk(); raw.push({t:'H'}); i += m[0].length; continue; }
@@ -1757,7 +1776,7 @@ function parseSpeech(text, extraColors){
   }
   // 3) interpret: [colour] [size] [qty unit] ...
   const entries = [], warnings = [];
-  let color = '', cur = { size:null, dz:0, pr:0 }, nextIsSize = false;
+  let color = '', cur = { size:null, dz:0, pr:0 }, nextIsSize = false, tripOut = '';
   const fmt = v => String(v);
   const commit = () => {
     if(cur.size !== null || cur.dz || cur.pr){
@@ -1771,7 +1790,21 @@ function parseSpeech(text, extraColors){
   };
   for(let k = 0; k < toks.length; k++){
     const t = toks[k];
-    if(t.t === 'C'){ commit(); color = t.v; nextIsSize = false; }
+    if(t.t === 'T'){
+      commit();
+      if(toks[k+1] && toks[k+1].t === 'N'){ tripOut = String(toks[k+1].v); k++; }
+      else warnings.push('ได้ยินคำว่าเที่ยว แต่ไม่มีเลขตาม');
+    }
+    else if(t.t === 'D'){
+      commit();
+      const day = toks[k+1] && toks[k+1].t === 'N' ? toks[k+1].v : null;
+      let mo = null, yr = null, used = 0;
+      if(day !== null){ used = 1; const t2 = toks[k+2]; if(t2 && (t2.t === 'M' || t2.t === 'N')){ mo = t2.v; used = 2; const t3 = toks[k+3]; if(t3 && t3.t === 'N'){ yr = t3.v; used = 3; } } }
+      if(day !== null && mo !== null && yr !== null){ dateOut = day + '/' + mo + '/' + fixYear(yr); k += used; }
+      else warnings.push('วันที่ไม่ครบ (ต้องมี วัน เดือน ปี)');
+    }
+    else if(t.t === 'M'){ /* ชื่อเดือนที่ไม่ได้อยู่หลังคำว่าวันที่ ข้าม */ }
+    else if(t.t === 'C'){ commit(); color = t.v; nextIsSize = false; }
     else if(t.t === 'B'){ nextIsSize = true; }
     else if(t.t === 'N'){
       let v = t.v, nxt = toks[k+1];
@@ -1801,7 +1834,7 @@ function parseSpeech(text, extraColors){
   }
   commit();
   junks.forEach(j => warnings.push('ไม่เข้าใจ: ' + j));
-  return { entries, warnings };
+  return { entries, warnings, trip: tripOut, date: dateOut };
 }
 // ==VOICE-PARSER-END==
 
@@ -1841,6 +1874,11 @@ function startVoice(opts){
   try{ r.start(); srInst = r; opts.onState(true); }
   catch(e){ srOn = false; opts.onError('เริ่มฟังไม่ได้: ' + e.message); opts.onState(false); }
 }
+function setTripField(id, val){
+  const el = document.getElementById(id);
+  el.value = val;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
 function voiceQtyText(pairs){
   const d = Math.floor(pairs / 12), p = pairs % 12;
   return (d ? d + ' โหล' : '') + (d && p ? ' ' : '') + (p ? p + ' คู่' : '');
@@ -1865,6 +1903,11 @@ function voiceLogAdd(cls, text){
 function voiceApplyToGrid(text){
   const res = parseSpeech(text, loadQuickColors());
   voiceLogAdd('', '🗣 "' + text.trim() + '"');
+  if(res.trip || res.date){
+    if(res.trip) setTripField('tripNoInput', res.trip);
+    if(res.date) setTripField('receiptDateInput', res.date);
+    voiceLogAdd('ok', '✔ ' + [res.trip ? 'เที่ยว ' + res.trip : '', res.date ? 'วันที่ ' + res.date : ''].filter(Boolean).join(' · '));
+  }
   res.entries.forEach(en => {
     let idx = colorRows.findIndex(r => String(r.name).trim() === en.color);
     if(idx < 0){
@@ -1881,7 +1924,7 @@ function voiceApplyToGrid(text){
     voiceLogAdd('ok', '✔ ' + en.color + ' · เบอร์ ' + en.size + ' · ' + voiceQtyText(en.pairs) + (had ? ' (แทนค่าเดิม ' + had + ' โหล)' : ''));
   });
   res.warnings.forEach(w => voiceLogAdd('warn', '⚠ ' + w));
-  if(!res.entries.length && !res.warnings.length) voiceLogAdd('warn', '⚠ ไม่พบสี/เบอร์/จำนวนในประโยคนี้');
+  if(!res.entries.length && !res.warnings.length && !res.trip && !res.date) voiceLogAdd('warn', '⚠ ไม่พบสี/เบอร์/จำนวนในประโยคนี้');
   recomputeTotals();
   return res;
 }
@@ -2018,6 +2061,7 @@ async function quickSave(){
     st.className = 'status ok';
     // เก็บสีไว้ เคลียร์เบอร์/จำนวน (กันข้อมูลกล่องก่อนหน้าติดไปกล่องถัดไป)
     quickSize = ''; document.getElementById('quickDozen').value = ''; document.getElementById('quickExtra').value = '';
+    clearTripIfNeeded();
     renderQuickChips(); updateQuickPreview();
     if(document.getElementById('quickAutoPrint').checked){
       btn.disabled = false;
@@ -2039,7 +2083,10 @@ document.getElementById('quickSaveBtn').addEventListener('click', quickSave);
       continuous: false,
       onFinal: (t) => {
         const res = parseSpeech(t, loadQuickColors());
+        if(res.trip) setTripField('tripNoInput', res.trip);
+        if(res.date) setTripField('receiptDateInput', res.date);
         const en = res.entries[0];
+        if(!en && (res.trip || res.date)){ st.textContent = 'ได้ยิน: ' + [res.trip ? 'เที่ยว ' + res.trip : '', res.date ? 'วันที่ ' + res.date : ''].filter(Boolean).join(' · ') + ' — พูดสี เบอร์ จำนวนต่อได้เลย'; st.className = 'status ok'; return; }
         if(!en){ st.textContent = 'ฟังได้ว่า "' + t.trim() + '" แต่ยังไม่ครบสี/เบอร์/จำนวน ลองพูดใหม่'; st.className = 'status err'; return; }
         quickColor = en.color;
         const cs = loadQuickColors(); if(!cs.includes(en.color)){ cs.push(en.color); saveQuickColors(cs); }
@@ -2047,7 +2094,7 @@ document.getElementById('quickSaveBtn').addEventListener('click', quickSave);
         document.getElementById('quickDozen').value = Math.floor(en.pairs / 12);
         document.getElementById('quickExtra').value = en.pairs % 12 || '';
         renderQuickChips(); updateQuickPreview();
-        st.textContent = 'ได้ยิน: ' + en.color + ' เบอร์ ' + en.size + ' ' + voiceQtyText(en.pairs) + (res.entries.length > 1 ? ' (มีหลายรายการ ใช้รายการแรก — กล่องผสมให้ใช้โหมดหลายสี)' : '') + ' · ตรวจแล้วกดบันทึก';
+        st.textContent = 'ได้ยิน: ' + (res.trip ? 'เที่ยว ' + res.trip + ' · ' : '') + (res.date ? 'วันที่ ' + res.date + ' · ' : '') + en.color + ' เบอร์ ' + en.size + ' ' + voiceQtyText(en.pairs) + (res.entries.length > 1 ? ' (มีหลายรายการ ใช้รายการแรก — กล่องผสมให้ใช้โหมดหลายสี)' : '') + ' · ตรวจแล้วกดบันทึก';
         st.className = 'status ok';
       },
       onInterim: (t) => { if(t){ st.textContent = '… ' + t; st.className = 'status'; } },
