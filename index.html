@@ -115,7 +115,7 @@
 <body>
 
 <header>
-  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12c พูดเที่ยว/วันที่ได้</span></h1>
+  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12d ฟังนานขึ้น</span></h1>
   <p>กรอกตารางสี × เบอร์ตอนรับของเข้า → ตรวจสอบก่อนยืนยัน → ได้ QR ติดกล่อง ข้อมูลอยู่บน Google Sheet เดียวกันทุกเครื่อง</p>
 </header>
 
@@ -1839,40 +1839,55 @@ function parseSpeech(text, extraColors){
 // ==VOICE-PARSER-END==
 
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-let srInst = null, srOn = false, srRestarts = 0;
+let srInst = null, srOn = false, srRestarts = 0, srIdleTimer = null;
 function stopVoice(){
   srOn = false;
+  if(srIdleTimer){ clearTimeout(srIdleTimer); srIdleTimer = null; }
   if(srInst){ try{ srInst.stop(); }catch(e){} srInst = null; }
 }
+// Chrome ตัดไมค์เองเมื่อเงียบ/หยุดพูดสั้นๆ (ตั้งเวลาเองไม่ได้) → แอปเปิดฟังต่ออัตโนมัติจนกดหยุด หรือเงียบเกิน idleMs
 function startVoice(opts){
   if(!SpeechRec){ opts.onError('เบราว์เซอร์นี้ไม่รองรับการฟังเสียง — ใช้ Chrome บน Android หรือพิมพ์/ใช้ไมค์บนคีย์บอร์ดในช่องข้อความแทน'); return; }
   stopVoice();
+  const idleMs = opts.idleMs || 60000;
   const r = new SpeechRec();
-  r.lang = 'th-TH'; r.continuous = !!opts.continuous; r.interimResults = true; r.maxAlternatives = 1;
+  r.lang = 'th-TH'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
   srOn = true; srRestarts = 0;
+  let pendingInterim = '';
+  const armIdle = () => {
+    if(srIdleTimer) clearTimeout(srIdleTimer);
+    srIdleTimer = setTimeout(() => { if(srOn){ stopVoice(); opts.onState(false); opts.onError('หยุดฟังอัตโนมัติ (เงียบนานเกิน ' + Math.round(idleMs/1000) + ' วินาที) กด 🎤 เพื่อพูดต่อ'); } }, idleMs);
+  };
+  armIdle();
   r.onresult = (e) => {
-    srRestarts = 0;
+    srRestarts = 0; armIdle();
     let interim = '';
     for(let i = e.resultIndex; i < e.results.length; i++){
       const res = e.results[i];
-      if(res.isFinal) opts.onFinal(res[0].transcript); else interim += res[0].transcript;
+      if(res.isFinal){ pendingInterim = ''; opts.onFinal(res[0].transcript); }
+      else interim += res[0].transcript;
     }
+    pendingInterim = interim;
     opts.onInterim(interim);
   };
   r.onerror = (e) => {
-    if(e.error === 'not-allowed' || e.error === 'service-not-allowed'){ srOn = false; opts.onError('ไม่ได้รับอนุญาตใช้ไมโครโฟน — เปิดสิทธิ์ไมค์ให้เว็บนี้ในการตั้งค่า Chrome'); }
-    else if(e.error === 'network'){ srOn = false; opts.onError('ไม่มีอินเทอร์เน็ต ระบบแปลงเสียงใช้ไม่ได้'); }
-    else if(e.error === 'audio-capture'){ srOn = false; opts.onError('ไม่พบไมโครโฟน'); }
+    if(e.error === 'not-allowed' || e.error === 'service-not-allowed'){ stopVoice(); opts.onError('ไม่ได้รับอนุญาตใช้ไมโครโฟน — เปิดสิทธิ์ไมค์ให้เว็บนี้ในการตั้งค่า Chrome'); }
+    else if(e.error === 'network'){ stopVoice(); opts.onError('ไม่มีอินเทอร์เน็ต ระบบแปลงเสียงใช้ไม่ได้'); }
+    else if(e.error === 'audio-capture'){ stopVoice(); opts.onError('ไม่พบไมโครโฟน'); }
   };
   r.onend = () => {
-    if(srOn && opts.continuous && srRestarts < 20){
+    // ประโยคที่ถูกตัดกลางคัน (ยังไม่ทันได้ final) → ใช้ข้อความที่ได้ยินล่าสุด ไม่ทิ้ง
+    if(pendingInterim.trim()){ const t = pendingInterim; pendingInterim = ''; opts.onFinal(t); }
+    if(srOn && srRestarts < 80){
       srRestarts++;
       try{ r.start(); return; }catch(e){}
     }
-    srOn = false; srInst = null; opts.onState(false);
+    srOn = false; srInst = null;
+    if(srIdleTimer){ clearTimeout(srIdleTimer); srIdleTimer = null; }
+    opts.onState(false);
   };
   try{ r.start(); srInst = r; opts.onState(true); }
-  catch(e){ srOn = false; opts.onError('เริ่มฟังไม่ได้: ' + e.message); opts.onState(false); }
+  catch(e){ stopVoice(); opts.onError('เริ่มฟังไม่ได้: ' + e.message); opts.onState(false); }
 }
 function setTripField(id, val){
   const el = document.getElementById(id);
@@ -1935,7 +1950,6 @@ function voiceApplyToGrid(text){
   btn.addEventListener('click', () => {
     if(srOn){ stopVoice(); return; }
     startVoice({
-      continuous: true,
       onFinal: (t) => { live.textContent = ''; voiceApplyToGrid(t); },
       onInterim: (t) => { live.textContent = t ? '… ' + t : ''; },
       onState: (on) => { btn.classList.toggle('rec', on); btn.textContent = on ? '⏹ กำลังฟัง — กดหยุด' : '🎤 กดพูดเพื่อกรอกตาราง'; state.textContent = on ? 'พูดได้เลย' : ''; if(!on) live.textContent = ''; },
@@ -2080,7 +2094,6 @@ document.getElementById('quickSaveBtn').addEventListener('click', quickSave);
   btn.addEventListener('click', () => {
     if(srOn){ stopVoice(); return; }
     startVoice({
-      continuous: false,
       onFinal: (t) => {
         const res = parseSpeech(t, loadQuickColors());
         if(res.trip) setTripField('tripNoInput', res.trip);
@@ -2094,6 +2107,7 @@ document.getElementById('quickSaveBtn').addEventListener('click', quickSave);
         document.getElementById('quickDozen').value = Math.floor(en.pairs / 12);
         document.getElementById('quickExtra').value = en.pairs % 12 || '';
         renderQuickChips(); updateQuickPreview();
+        stopVoice(); btn.classList.remove('rec'); btn.textContent = '🎤 พูดเพื่อกรอก';
         st.textContent = 'ได้ยิน: ' + (res.trip ? 'เที่ยว ' + res.trip + ' · ' : '') + (res.date ? 'วันที่ ' + res.date + ' · ' : '') + en.color + ' เบอร์ ' + en.size + ' ' + voiceQtyText(en.pairs) + (res.entries.length > 1 ? ' (มีหลายรายการ ใช้รายการแรก — กล่องผสมให้ใช้โหมดหลายสี)' : '') + ' · ตรวจแล้วกดบันทึก';
         st.className = 'status ok';
       },
