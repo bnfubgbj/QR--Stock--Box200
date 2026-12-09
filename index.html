@@ -115,7 +115,7 @@
 <body>
 
 <header>
-  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12d ฟังนานขึ้น</span></h1>
+  <h1>ระบบบาร์โค้ดกล่องผสมสี — ฟองน้ำ 200 <span style="font-size:.6em; font-weight:400; opacity:.7;">v21-12f นับสต็อกด้วยเสียง</span></h1>
   <p>กรอกตารางสี × เบอร์ตอนรับของเข้า → ตรวจสอบก่อนยืนยัน → ได้ QR ติดกล่อง ข้อมูลอยู่บน Google Sheet เดียวกันทุกเครื่อง</p>
 </header>
 
@@ -343,12 +343,25 @@
     <input type="text" id="stockScanInput" placeholder="รอรับข้อมูลจากเครื่องสแกน...">
     <label style="display:flex; align-items:center; gap:8px; font-weight:600; margin-top:10px;"><input type="checkbox" id="countConfirmChk" style="width:auto;"> ยิงแล้วดูรายการก่อน แล้วกด "รับนับสต็อก" ทีละถัง (แนะนำ)</label>
     <div class="hint">กล่องเดียวกันยิงซ้ำในรอบนี้จะไม่บันทึกซ้ำ · ใช้ handheld: ยิงแล้วกด Enter อีกครั้งเพื่อรับนับ</div>
+    <div class="voice-box" id="countVoiceBox">
+      <div class="btn-row" style="margin-top:0;">
+        <button class="btn btn-primary" id="countVoiceBtn" type="button">🎤 โหมดไมค์: อ่านรหัส 4 ตัวท้าย</button>
+        <span class="hint" id="countVoiceState" style="margin:0;"></span>
+      </div>
+      <div class="hint" style="margin:6px 0;">อ่านตัวท้าย 4 ตัวของรหัสบนป้าย เช่น BX-1120-<b>7868</b> อ่านว่า "เจ็ด แปด หก แปด" · ตัวอักษรอ่านชื่อ เอ บี ซี ดี … · ระบบแสดงกล่องให้ตรวจก่อน แล้วพูดว่า <b>"ยืนยัน"</b> (หรือกดปุ่มรับนับ) จึงจะนับ · พูดว่า "ยกเลิก" เพื่อข้าม</div>
+      <div class="field-row">
+        <input type="text" id="countVoiceText" placeholder="หรือพิมพ์ตัวท้าย 4 ตัว เช่น 7868 / A3K9">
+        <button class="btn btn-ghost" id="countVoiceApplyBtn" type="button">ค้นหากล่อง</button>
+      </div>
+      <div class="voice-live" id="countVoiceLive"></div>
+      <div id="countVoiceCands"></div>
+    </div>
     <div id="stockScanResultArea"></div>
     <div class="btn-row">
       <button class="btn btn-primary" id="exportAcctBtn">⬇ ส่งออก Excel ให้ฝ่ายบัญชี</button>
     </div>
     <div class="status" id="exportStatus"></div>
-    <div class="hint">ไฟล์มี 3 ชีท: รายกล่อง (มีช่องให้บัญชีติ๊กตรวจ) · สรุปสี×เบอร์ · กล่องที่อยู่ในระบบแต่ยังไม่ได้ยิงนับในรอบนี้</div>
+    <div class="hint">ไฟล์มี 3 ชีท: รายกล่อง (1 แถว = 1 สี × 1 เบอร์ ในแต่ละกล่อง มีเที่ยว/วันที่/เลขถัง/ตัวท้าย 4 ตัว และช่องให้บัญชีติ๊กตรวจ) · สรุปสี×เบอร์ · กล่องที่อยู่ในระบบแต่ยังไม่ได้ยิงนับในรอบนี้</div>
     <div style="margin-top:20px;">
       <div style="font-size:.8rem; color:var(--steel-500); font-weight:700; margin-bottom:6px;">ตารางที่นับแล้วในรอบนี้ (ถังที่ 1, 2, 3 …) <span id="countTableSummary" style="color:var(--steel-900);"></span></div>
       <div id="stockCountedList" style="max-height:60vh; overflow:auto;"><div class="empty">ยังไม่มีกล่องที่นับในรอบนี้</div></div>
@@ -539,8 +552,10 @@ function genBoxId(){
   return `BX-${mm}${dd}-${rand}`;
 }
 document.getElementById('genIdBtn').addEventListener('click', () => {
-  document.getElementById('boxIdInput').value = genBoxId();
+  const el = document.getElementById('boxIdInput');
+  el.value = genBoxId(); el.dataset.manual = '';
 });
+document.getElementById('boxIdInput').addEventListener('input', (e) => { e.target.dataset.manual = '1'; });
 
 function collectItemsFromGrid(){
   const items = [];
@@ -732,7 +747,7 @@ function itemsTableHtml(items){
 document.getElementById('reviewBoxBtn').addEventListener('click', () => {
   const statusEl = document.getElementById('packStatus');
   let boxId = document.getElementById('boxIdInput').value.trim();
-  if(!boxId){ boxId = genBoxId(); document.getElementById('boxIdInput').value = boxId; }
+  if(!boxId){ boxId = genBoxId(); document.getElementById('boxIdInput').value = boxId; document.getElementById('boxIdInput').dataset.manual = ''; }
 
   const items = collectItemsFromGrid();
   if(items.length === 0){
@@ -769,15 +784,25 @@ document.getElementById('confirmEditBtn').addEventListener('click', () => {
 
 document.getElementById('confirmSaveBtn').addEventListener('click', async () => {
   const statusEl = document.getElementById('packStatus');
-  const boxId = document.getElementById('confirmModal').dataset.boxid;
+  let boxId = document.getElementById('confirmModal').dataset.boxid;
   const items = collectItemsFromGrid();
   const trip = getTripInfo();
 
   statusEl.textContent = 'กำลังบันทึก...';
   statusEl.className = 'status';
   try{
-    const result = await callBackend({ action:'save', boxId, items, tripNo: trip.tripNo, receiptDate: trip.receiptDate, factoryBarcode: trip.factoryBarcode });
-    if(!result.ok) throw new Error('บันทึกไม่สำเร็จ');
+    const idEl = document.getElementById('boxIdInput');
+    const manualId = idEl.dataset.manual === '1';
+    let result = null;
+    for(let attempt = 0; attempt < 5; attempt++){
+      result = await callBackend({ action:'save', boxId, items, isNew:true, tripNo: trip.tripNo, receiptDate: trip.receiptDate, factoryBarcode: trip.factoryBarcode });
+      if(result.ok) break;
+      if(!result.exists) break;
+      if(manualId) throw new Error('รหัสกล่อง ' + boxId + ' มีอยู่แล้ว (กันเขียนทับ) — เปลี่ยนรหัส หรือแก้ไขกล่องเดิมที่เมนู 3');
+      boxId = genBoxId(); // รหัสสุ่มชนกับกล่องเดิม -> สุ่มใหม่
+    }
+    if(!result || !result.ok) throw new Error('บันทึกไม่สำเร็จ');
+    idEl.value = ''; idEl.dataset.manual = ''; // กล่องถัดไปต้องได้รหัสใหม่ ห้ามใช้รหัสเดิมซ้ำ
     document.getElementById('confirmModal').classList.remove('show');
     statusEl.textContent = `บันทึกกล่อง ${boxId} เรียบร้อย` + (result.cageNo ? ` · ${trip.tripNo ? 'ท.' + trip.tripNo + ' ' : ''}ถัง ${result.cageNo}` : '');
     statusEl.className = 'status ok';
@@ -1221,6 +1246,131 @@ stockScanInput.addEventListener('keydown', (e) => {
   handleScanForCount(extractBoxIdFromText(v));
 });
 
+
+// ---------- นับสต็อกด้วยเสียง: อ่าน 4 ตัวท้ายของรหัสกล่อง -> เลือกกล่อง -> ยืนยันก่อนนับเสมอ ----------
+// ==SUFFIX-PARSER-START==
+function parseSuffixSpeech(text){
+  let s = String(text || '').replace(/[๐-๙]/g, d => String('๐๑๒๓๔๕๖๗๘๙'.indexOf(d)));
+  const digitWords = { 'ศูนย์':'0','หนึ่ง':'1','สอง':'2','สาม':'3','สี่':'4','ห้า':'5','หก':'6','เจ็ด':'7','แปด':'8','เก้า':'9' };
+  const letterWords = [
+    ['ดับเบิลยู','W'],['ดับบลิว','W'],['เอ็กซ์','X'],['เอกซ์','X'],['เอ็ม','M'],['เอ็น','N'],['เอฟ','F'],['เอช','H'],['เอส','S'],
+    ['แอล','L'],['อาร์','R'],['แซด','Z'],['เซด','Z'],['วาย','Y'],['คิว','Q'],['เอ','A'],['บี','B'],['ซี','C'],['ดี','D'],['อี','E'],
+    ['จี','G'],['เจ','J'],['เค','K'],['พี','P'],['ที','T'],['ยู','U'],['วี','V']
+  ];
+  const out = [];
+  let i = 0;
+  outer: while(i < s.length){
+    const rest = s.slice(i);
+    let m = rest.match(/^[A-Za-z0-9]+/);
+    if(m){ m[0].toUpperCase().split('').forEach(c => out.push(c)); i += m[0].length; continue; }
+    for(const w in digitWords){ if(rest.startsWith(w)){ out.push(digitWords[w]); i += w.length; continue outer; } }
+    for(const [w, c] of letterWords){ if(rest.startsWith(w)){ out.push(c); i += w.length; continue outer; } }
+    i++;
+  }
+  return out.join('');
+}
+// ==SUFFIX-PARSER-END==
+
+let countVoiceBoxes = null;   // [{boxId, tripNo, receiptDate, cageNo}]
+let countVoiceBuf = '', countVoiceBufTimer = null;
+async function loadCountVoiceBoxes(force){
+  if(countVoiceBoxes && !force) return countVoiceBoxes;
+  const d = await callBackend({ action:'dump' });
+  const seen = {}, list = [];
+  (d.rows || []).forEach(r => { if(!seen[r.boxId]){ seen[r.boxId] = true; list.push({ boxId: r.boxId, tripNo: r.tripNo, receiptDate: r.receiptDate, cageNo: r.cageNo }); } });
+  countVoiceBoxes = list;
+  return list;
+}
+function findBoxesBySuffix(list, sfx){
+  sfx = sfx.toUpperCase();
+  const exact = list.filter(b => String(b.boxId).toUpperCase().endsWith(sfx));
+  if(exact.length) return { kind:'exact', list: exact };
+  const near = list.filter(b => {
+    const t = String(b.boxId).toUpperCase().slice(-sfx.length);
+    let diff = 0;
+    for(let i = 0; i < sfx.length; i++) if(t[i] !== sfx[i]) diff++;
+    return diff <= 1;
+  });
+  return { kind:'near', list: near };
+}
+function countVoiceBoxLabel(b){
+  const dupIdx = countedRows.findIndex(r => r.boxId === b.boxId);
+  const info = [b.tripNo ? 'ท.' + b.tripNo : '', b.cageNo ? 'ถัง ' + b.cageNo : '', b.receiptDate || ''].filter(Boolean).join(' · ');
+  return String(b.boxId).slice(-4) + (info ? ' · ' + info : '') + (dupIdx >= 0 ? ' · ✓ นับแล้ว (ถังที่ ' + (dupIdx + 1) + ')' : '');
+}
+function showCountCandidates(list, kind, sfx){
+  const el = document.getElementById('countVoiceCands');
+  el.innerHTML = '';
+  const h = document.createElement('div');
+  h.className = 'hint';
+  h.textContent = kind === 'exact' ? 'พบหลายกล่องที่ลงท้าย "' + sfx + '" — เลือกกล่องที่ถูกต้อง' : 'ไม่พบ "' + sfx + '" ตรงๆ — กล่องใกล้เคียง (ผิด 1 ตัว) เลือกถ้าใช่';
+  el.appendChild(h);
+  list.slice(0, 8).forEach(b => {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'chip';
+    btn.textContent = countVoiceBoxLabel(b);
+    btn.addEventListener('click', () => { el.innerHTML = ''; previewCountBox(b.boxId); });
+    el.appendChild(btn);
+  });
+}
+async function countVoiceLookup(sfx, retried){
+  const el = document.getElementById('countVoiceCands');
+  const live = document.getElementById('countVoiceLive');
+  sfx = String(sfx || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if(sfx.length < 3){ live.textContent = 'ได้ยิน "' + sfx + '" น้อยกว่า 3 ตัว — พูดใหม่'; return; }
+  sfx = sfx.slice(-4);
+  live.textContent = 'ค้นหาลงท้าย "' + sfx + '" …';
+  try{
+    const list = await loadCountVoiceBoxes(!!retried);
+    const res = findBoxesBySuffix(list, sfx);
+    if(res.kind === 'exact' && res.list.length === 1){ el.innerHTML = ''; live.textContent = 'พบ ' + res.list[0].boxId; await previewCountBox(res.list[0].boxId); return; }
+    if(res.list.length){ live.textContent = ''; showCountCandidates(res.list, res.kind, sfx); return; }
+    if(!retried){ return countVoiceLookup(sfx, true); } // อาจเพิ่งเพิ่มกล่องใหม่ ดึงรายการใหม่อีกรอบ
+    el.innerHTML = '';
+    live.textContent = 'ไม่พบกล่องที่ลงท้าย "' + sfx + '" — ลองพูดใหม่ หรือยิงด้วยเครื่องสแกน';
+  }catch(e){
+    live.textContent = 'ค้นหาไม่สำเร็จ: ' + e.message;
+  }
+}
+function countVoiceHandleText(text){
+  const live = document.getElementById('countVoiceLive');
+  if(/ยืนยัน|ตกลง|รับนับ|ถูกต้อง/.test(text) && pendingBox){ confirmPendingCount(); return; }
+  if(/ยกเลิก|ไม่ใช่|ไม่นับ|ข้าม/.test(text)){ countVoiceBuf = ''; cancelPendingCount(); document.getElementById('countVoiceCands').innerHTML = ''; live.textContent = ''; return; }
+  const chars = parseSuffixSpeech(text);
+  if(!chars) return;
+  countVoiceBuf += chars;
+  if(countVoiceBufTimer){ clearTimeout(countVoiceBufTimer); countVoiceBufTimer = null; }
+  if(countVoiceBuf.length >= 4){ const b = countVoiceBuf; countVoiceBuf = ''; countVoiceLookup(b); return; }
+  live.textContent = 'ได้ยินแล้ว "' + countVoiceBuf + '" … พูดต่อให้ครบ 4 ตัว';
+  countVoiceBufTimer = setTimeout(() => { const b = countVoiceBuf; countVoiceBuf = ''; countVoiceBufTimer = null; countVoiceLookup(b); }, 3500);
+}
+(function(){
+  const btn = document.getElementById('countVoiceBtn');
+  const state = document.getElementById('countVoiceState');
+  const live = document.getElementById('countVoiceLive');
+  btn.addEventListener('click', () => {
+    if(srOn){ stopVoice(); return; }
+    loadCountVoiceBoxes(true).catch(() => {}); // เตรียมรายการกล่องไว้ล่วงหน้า
+    startVoice({
+      idleMs: 120000,
+      onFinal: (t) => { countVoiceHandleText(t); },
+      onInterim: (t) => { if(t) live.textContent = '… ' + t; },
+      onState: (on) => { btn.classList.toggle('rec', on); btn.textContent = on ? '⏹ กำลังฟัง — กดหยุด' : '🎤 โหมดไมค์: อ่านรหัส 4 ตัวท้าย'; state.textContent = on ? 'อ่านตัวท้าย 4 ตัวได้เลย' : ''; },
+      onError: (m) => { state.textContent = m; live.textContent = m; }
+    });
+  });
+  const apply = () => {
+    const inp = document.getElementById('countVoiceText');
+    const v = inp.value.trim();
+    if(!v) return;
+    inp.value = '';
+    countVoiceBuf = '';
+    countVoiceLookup(parseSuffixSpeech(v));
+  };
+  document.getElementById('countVoiceApplyBtn').addEventListener('click', apply);
+  document.getElementById('countVoiceText').addEventListener('keydown', (e) => { if(e.key === 'Enter') apply(); });
+})();
+
 // ---------- in-app camera scanner (no need to switch to LINE) ----------
 let camStream = null;
 let camLoopId = null;
@@ -1363,6 +1513,25 @@ function histHead(info){
   const total = info.items.reduce((s, it) => s + Number(it.qty), 0);
   return [tripCageText(info), info.receiptDate || '', dozFull(total)].filter(Boolean).join(' | ');
 }
+// วันที่รับของ -> ตัวเลขเรียงได้ (รองรับ 18/10/69, 18/10/2569, และ ค.ศ.) · ว่าง/อ่านไม่ได้ = 0 (ไปอยู่ท้ายสุด)
+function receiptDateKey(str){
+  const m = String(str || '').trim().match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+  if(!m) return 0;
+  let y = Number(m[3]);
+  if(y < 100) y += 2500; else if(y >= 1900 && y < 2400) y += 543;
+  return y * 10000 + Number(m[2]) * 100 + Number(m[1]);
+}
+function sortHistoryIds(ids, infoById){
+  const pos = {}; ids.forEach((id, i) => { pos[id] = i; });
+  const num = (v) => { const n = parseFloat(v); return isNaN(n) ? -1 : n; };
+  return ids.slice().sort((a, b) => {
+    const A = infoById[a] || {}, B = infoById[b] || {};
+    return (receiptDateKey(B.receiptDate) - receiptDateKey(A.receiptDate))
+      || (num(B.tripNo) - num(A.tripNo))
+      || (num(B.cageNo) - num(A.cageNo))
+      || (pos[b] - pos[a]);
+  });
+}
 async function loadHistory(){
   const container = document.getElementById('historyContent');
   try{
@@ -1382,6 +1551,7 @@ async function loadHistory(){
       updateBatchPrintCount();
       return;
     }
+    ids = sortHistoryIds(ids, infoById);
     const ul = document.createElement('ul');
     ul.className = 'history-list';
     ids.forEach(boxId => {
@@ -2152,14 +2322,14 @@ document.getElementById('exportAcctBtn').addEventListener('click', async () => {
     const [cl, dump] = await Promise.all([ callBackend({ action:'countList', sessionId }), callBackend({ action:'dump' }) ]);
     const counted = (cl.rows || []).slice(); // เรียงตามลำดับที่นับ = ถังที่ 1, 2, 3 …
     const dumpRows = dump.rows || [];
-    const tripByBox = {};
-    dumpRows.forEach(r => { if(r.tripNo) tripByBox[r.boxId] = r.tripNo; });
+    const tripByBox = {}, dateByBox = {}, cageByBox = {};
+    dumpRows.forEach(r => { if(r.tripNo) tripByBox[r.boxId] = r.tripNo; if(r.receiptDate) dateByBox[r.boxId] = r.receiptDate; if(r.cageNo) cageByBox[r.boxId] = r.cageNo; });
     const dz = q => Number((Number(q)/12).toFixed(2));
 
     // ชีท 1: รายกล่อง
-    const a1 = [['ถังที่','รหัสกล่อง','เที่ยว','สี','เบอร์','จำนวน (คู่)','จำนวน (โหล)','เวลายิงนับ','ผลตรวจบัญชี (✓/✗)','จำนวนที่นับได้จริง','หมายเหตุ']];
+    const a1 = [['ถังที่ (ลำดับนับ)','รหัสกล่อง','ตัวท้าย 4 ตัว','เที่ยว','วันที่รับของ','เลขถัง (ในเที่ยว)','สี','เบอร์','จำนวน (คู่)','จำนวน (โหล)','เวลายิงนับ','ผลตรวจบัญชี (✓/✗)','จำนวนที่นับได้จริง','หมายเหตุ']];
     counted.forEach((r, ci) => r.items.forEach(it => {
-      a1.push([ci + 1, r.boxId, tripByBox[r.boxId] || '', it.color, it.size, Number(it.qty), dz(it.qty), r.scannedAt, '', '', '']);
+      a1.push([ci + 1, r.boxId, String(r.boxId).slice(-4), tripByBox[r.boxId] || '', dateByBox[r.boxId] || '', cageByBox[r.boxId] || '', it.color, it.size, Number(it.qty), dz(it.qty), r.scannedAt, '', '', '']);
     }));
 
     // ชีท 2: สรุปสี × เบอร์
@@ -2183,10 +2353,10 @@ document.getElementById('exportAcctBtn').addEventListener('click', async () => {
 
     // ชีท 3: กล่องที่อยู่ในระบบแต่ยังไม่ได้ยิงนับในรอบนี้
     const countedSet = new Set(counted.map(r => r.boxId));
-    const a3 = [['รหัสกล่อง','เที่ยว','สี','เบอร์','จำนวน (คู่)','จำนวน (โหล)']];
+    const a3 = [['รหัสกล่อง','ตัวท้าย 4 ตัว','เที่ยว','วันที่รับของ','เลขถัง (ในเที่ยว)','สี','เบอร์','จำนวน (คู่)','จำนวน (โหล)']];
     let missingBoxes = new Set();
     dumpRows.filter(r => !countedSet.has(r.boxId)).sort((a,b) => String(a.boxId).localeCompare(String(b.boxId)))
-      .forEach(r => { missingBoxes.add(r.boxId); a3.push([r.boxId, r.tripNo, r.color, r.size, r.qty, dz(r.qty)]); });
+      .forEach(r => { missingBoxes.add(r.boxId); a3.push([r.boxId, String(r.boxId).slice(-4), r.tripNo, r.receiptDate || '', r.cageNo || '', r.color, r.size, r.qty, dz(r.qty)]); });
 
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'รายกล่อง');
